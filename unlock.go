@@ -2,6 +2,7 @@ package keychainbreaker
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"errors"
 	"fmt"
 )
@@ -46,19 +47,10 @@ func (kc *Keychain) Unlocked() bool {
 }
 
 func (kc *Keychain) unlock(masterKey []byte) error {
-	encrypted, err := kc.encryptedDBKey()
+	dbKey, err := kc.decryptDBKey(masterKey)
 	if err != nil {
 		return err
 	}
-	plain, err := decryptCBC(masterKey, kc.dbBlob.iv, encrypted)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrWrongKey, err)
-	}
-	if len(plain) < tripleDESKeyLen {
-		return fmt.Errorf("%w: database key too short", ErrWrongKey)
-	}
-	dbKey := bytes.Clone(plain[:tripleDESKeyLen])
-
 	recordKeys, err := kc.recoverRecordKeys(dbKey)
 	if err != nil {
 		return err
@@ -68,6 +60,31 @@ func (kc *Keychain) unlock(masterKey []byte) error {
 	kc.mu.Unlock()
 	kc.logger.Debug("unlocked", "record_keys", len(recordKeys))
 	return nil
+}
+
+// decryptDBKey proves the master key by the blob's signature, as securityd does: 1 wrong key in 256 has valid padding.
+func (kc *Keychain) decryptDBKey(masterKey []byte) ([]byte, error) {
+	encrypted, err := kc.encryptedDBKey()
+	if err != nil {
+		return nil, err
+	}
+	blob, ok := span(kc.buf, kc.dbBlobOffset, int(kc.dbBlob.totalLength))
+	if !ok || len(blob) < dbBlobLen {
+		return nil, fmt.Errorf("%w: database blob out of bounds", ErrParseFailed)
+	}
+	plain, err := decryptCBC(masterKey, kc.dbBlob.iv, encrypted)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrWrongKey, err)
+	}
+	if len(plain) < tripleDESKeyLen+signingKeyLen {
+		return nil, fmt.Errorf("%w: database key too short", ErrWrongKey)
+	}
+	dbKey, signingKey := plain[:tripleDESKeyLen], plain[tripleDESKeyLen:tripleDESKeyLen+signingKeyLen]
+	mac := blobMAC(kc.dbBlob.version, signingKey, blob[:dbBlobSignatureOffset], blob[dbBlobLen:])
+	if !hmac.Equal(mac, kc.dbBlob.signature) {
+		return nil, fmt.Errorf("%w: database blob signature mismatch", ErrWrongKey)
+	}
+	return bytes.Clone(dbKey), nil
 }
 
 // recoverRecordKeys unwraps the per-record keys in the SymmetricKey table, indexed by the SSGP label they serve.
@@ -93,9 +110,6 @@ func (kc *Keychain) recoverRecordKeys(dbKey []byte) (map[string][]byte, error) {
 		keys[string(label)] = key
 	}
 	kc.logger.Debug("recovered record keys", "keys", len(keys), "records", len(t.recordOffsets))
-	if len(keys) == 0 {
-		return nil, fmt.Errorf("%w: no record keys recovered", ErrWrongKey)
-	}
 	return keys, nil
 }
 

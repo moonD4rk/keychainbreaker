@@ -63,10 +63,10 @@ func TestParseTableDirectory(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestParseTableCapsRecordCount(t *testing.T) {
+func TestParseTableCapsSlotCount(t *testing.T) {
 	buf := make([]byte, tableHeaderLen+2*uint32Len)
 	binary.BigEndian.PutUint32(buf[4:], tableGenericPassword)
-	binary.BigEndian.PutUint32(buf[8:], math.MaxUint32)
+	binary.BigEndian.PutUint32(buf[24:], math.MaxUint32)
 	binary.BigEndian.PutUint32(buf[tableHeaderLen:], 8)
 	binary.BigEndian.PutUint32(buf[tableHeaderLen+uint32Len:], 3) // not 4-byte aligned, ignored
 
@@ -79,6 +79,20 @@ func TestParseTableCapsRecordCount(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestParseTableReadsPastFreeSlots(t *testing.T) {
+	slots := []uint32{0, tableHeaderLen | 1, 40, 80}
+	buf := make([]byte, tableHeaderLen)
+	binary.BigEndian.PutUint32(buf[8:], 2) // live records
+	binary.BigEndian.PutUint32(buf[24:], uint32(len(slots)))
+	for _, slot := range slots {
+		buf = binary.BigEndian.AppendUint32(buf, slot)
+	}
+
+	table, err := parseTable(buf, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{40, 80}, table.recordOffsets)
+}
+
 func TestParseDBBlob(t *testing.T) {
 	kc := openTestKeychain(t)
 	blob, err := parseDBBlob(kc.buf, kc.dbBlobOffset)
@@ -89,6 +103,7 @@ func TestParseDBBlob(t *testing.T) {
 	assert.Equal(t, uint32(168), blob.totalLength)
 	assert.Len(t, blob.salt, 20)
 	assert.Len(t, blob.iv, 8)
+	assert.Len(t, blob.signature, 20)
 
 	_, err = parseDBBlob(kc.buf, len(kc.buf)-dbBlobLen+1)
 	assert.Error(t, err)

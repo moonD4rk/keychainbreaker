@@ -1,7 +1,11 @@
 package keychainbreaker
 
 import (
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/binary"
 	"encoding/hex"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,6 +53,53 @@ func TestFailedUnlockKeepsEarlierUnlock(t *testing.T) {
 	passwords, err := kc.GenericPasswords()
 	require.NoError(t, err)
 	assert.Equal(t, testPasswordBytes, passwords[0].Password)
+}
+
+func TestUnlockKeychainWithoutPasswordItems(t *testing.T) {
+	kc, err := Open(signingKeychainPath)
+	require.NoError(t, err)
+	require.ErrorIs(t, kc.UnlockWithPassword("wrong-password"), ErrWrongKey)
+	require.NoError(t, kc.UnlockWithPassword(testPassword))
+
+	keys, err := kc.PrivateKeys()
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+	parsed, err := x509.ParsePKCS8PrivateKey(keys[0].Data)
+	require.NoError(t, err)
+	key, ok := parsed.(*rsa.PrivateKey)
+	require.True(t, ok, "want an RSA key, got %T", parsed)
+
+	certs, err := kc.Certificates()
+	require.NoError(t, err)
+	require.Len(t, certs, 1)
+	cert, err := x509.ParseCertificate(certs[0].Data)
+	require.NoError(t, err)
+	assert.True(t, key.PublicKey.Equal(cert.PublicKey), "the key must belong to the certificate")
+}
+
+func TestUnlockChecksBlobSignature(t *testing.T) {
+	for _, path := range []string{testKeychainPath, signingKeychainPath} {
+		buf, err := os.ReadFile(path)
+		require.NoError(t, err)
+		kc, err := OpenBytes(buf)
+		require.NoError(t, err)
+		require.NoError(t, kc.UnlockWithPassword(testPassword), path)
+
+		buf[kc.dbBlobOffset+36] ^= 1 // the idle timeout, signed but not encrypted
+		kc, err = OpenBytes(buf)
+		require.NoError(t, err)
+		assert.ErrorIs(t, kc.UnlockWithPassword(testPassword), ErrWrongKey, path)
+	}
+}
+
+func TestUnlockRejectsShortBlob(t *testing.T) {
+	buf := readTestKeychain(t)
+	blob := buf[openTestKeychain(t).dbBlobOffset:]
+	binary.BigEndian.PutUint32(blob[8:], 0)   // start of the wrapped database key
+	binary.BigEndian.PutUint32(blob[12:], 48) // total length, less than the blob header
+	kc, err := OpenBytes(buf)
+	require.NoError(t, err)
+	assert.ErrorIs(t, kc.UnlockWithPassword(testPassword), ErrParseFailed)
 }
 
 func TestUnlockWithKeyChecksLength(t *testing.T) {

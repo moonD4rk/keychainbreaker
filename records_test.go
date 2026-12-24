@@ -96,6 +96,31 @@ func TestInternetPasswords(t *testing.T) {
 	assert.Equal(t, wantInternetPasswords, internetWithoutTimes(t, passwords))
 }
 
+func TestRecordsAfterDeletedOnes(t *testing.T) {
+	kc, err := Open(deletedKeychainPath)
+	require.NoError(t, err)
+	require.NoError(t, kc.UnlockWithPassword(testPassword))
+
+	got := make(map[string]string)
+	generic, err := kc.GenericPasswords()
+	require.NoError(t, err)
+	for _, p := range generic {
+		got[p.Service] = string(p.Password)
+	}
+	internet, err := kc.InternetPasswords()
+	require.NoError(t, err)
+	for _, p := range internet {
+		got[p.Server] = string(p.Password)
+	}
+	assert.Equal(t, map[string]string{
+		"item-1":             "password-1",
+		"item-4":             "password-4",
+		"item-5":             "password-5",
+		"host-2.example.com": "web-2",
+		"host-3.example.com": "web-3",
+	}, got)
+}
+
 func TestPrivateKeys(t *testing.T) {
 	keys, err := unlockedTestKeychain(t).PrivateKeys()
 	require.NoError(t, err)

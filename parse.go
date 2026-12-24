@@ -14,6 +14,7 @@ const (
 	tableHeaderLen          = 28
 	recordHeaderWords       = 6 // size, number, two unknown words, blob size, reserved
 	dbBlobLen               = 92
+	dbBlobSignatureOffset   = 72
 	keyBlobHeaderLen        = 24
 	ssgpHeaderLen           = 28
 	ssgpLabelLen            = 20 // "ssgp" followed by a 16-byte label
@@ -120,11 +121,12 @@ func parseTable(buf []byte, offset int) (*table, error) {
 		offset: offset,
 	}
 	list := offset + tableHeaderLen
-	count := int64(binary.BigEndian.Uint32(header[8:12]))
-	if available := int64((len(buf) - list) / uint32Len); count > available {
-		count = available
+	// A deleted record leaves a free slot (0 or odd), so slots can outnumber the live records counted at header[8:12].
+	slots := int64(binary.BigEndian.Uint32(header[24:28]))
+	if available := int64((len(buf) - list) / uint32Len); slots > available {
+		slots = available
 	}
-	for i := 0; i < int(count); i++ {
+	for i := 0; i < int(slots); i++ {
 		v, _ := readUint32(buf, list+i*uint32Len)
 		if v != 0 && v%4 == 0 {
 			t.recordOffsets = append(t.recordOffsets, v)
@@ -141,6 +143,7 @@ type dbBlob struct {
 	totalLength uint32
 	salt        []byte // 20 bytes
 	iv          []byte // 8 bytes
+	signature   []byte // 20 bytes, the blobMAC of the rest of the blob
 }
 
 func parseDBBlob(buf []byte, offset int) (dbBlob, error) {
@@ -155,6 +158,7 @@ func parseDBBlob(buf []byte, offset int) (dbBlob, error) {
 		totalLength: binary.BigEndian.Uint32(b[12:16]),
 		salt:        bytes.Clone(b[44:64]),
 		iv:          bytes.Clone(b[64:72]),
+		signature:   bytes.Clone(b[dbBlobSignatureOffset:dbBlobLen]),
 	}, nil
 }
 
