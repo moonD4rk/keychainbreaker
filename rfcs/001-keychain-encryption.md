@@ -308,10 +308,12 @@ Three methods to obtain the 24-byte master key:
 ```
 Input:  masterKey (24 bytes), DBBlob.IV (8 bytes), EncryptedDBKey (~48 bytes)
 Process: 3DES-CBC-Decrypt(masterKey, DBBlob.IV, EncryptedDBKey)
-Output: first 24 bytes of unpadded plaintext = dbKey
+Output: 24-byte dbKey, then the 20-byte signingKey
 ```
 
-If PKCS#7 padding validation fails, the master key (or password) is wrong.
+The master key (or password) is wrong if the PKCS#7 padding is invalid or if `BlobSignature` does not match. The signature is an HMAC-SHA1 under `signingKey` over the rest of the blob: `blob[0:72]`, then `blob[92:TotalLength]`. Valid padding alone is not proof, since about 1 wrong key in 256 produces it.
+
+Blobs of version `0x00000100` are signed with the HMAC of BSAFE 4.0, which starts over at every range: `SHA1(opad || SHA1(opad || SHA1(ipad || range1) || ipad || range2))`. Later versions use the standard HMAC.
 
 ### Step 5: Unwrap Per-Record Symmetric Keys
 

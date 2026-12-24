@@ -1,6 +1,7 @@
 package keychainbreaker
 
 import (
+	"bytes"
 	"crypto/cipher"
 	"crypto/des"
 	"crypto/hmac"
@@ -13,7 +14,10 @@ import (
 const (
 	blockSize        = des.BlockSize
 	tripleDESKeyLen  = 24
+	signingKeyLen    = 20
 	pbkdf2Iterations = 1000
+
+	blobVersionLegacy uint32 = 0x00000100 // signed with legacyHMAC
 )
 
 // cmsWrapIV is the fixed IV of Apple's CMS key wrapping (RFC 3217).
@@ -92,6 +96,38 @@ func unwrapPrivateKey(encryptedBlob, iv, dbKey []byte) ([]byte, error) {
 		return nil, fmt.Errorf("private key unwrap stage 2: %w", err)
 	}
 	return finalPlain, nil
+}
+
+// blobMAC is the HMAC-SHA1 that signs a database blob, whose signed bytes are the chunks in order.
+func blobMAC(version uint32, key []byte, chunks ...[]byte) []byte {
+	if version == blobVersionLegacy {
+		return legacyHMAC(key, chunks...)
+	}
+	mac := hmac.New(sha1.New, key)
+	for _, chunk := range chunks {
+		mac.Write(chunk)
+	}
+	return mac.Sum(nil)
+}
+
+// legacyHMAC is BSAFE 4.0's HMAC-SHA1, kept by macOS for version 0x100 blobs: it wrongly restarts at every chunk.
+func legacyHMAC(key []byte, chunks ...[]byte) []byte {
+	innerPad := bytes.Repeat([]byte{0x36}, sha1.BlockSize)
+	outerPad := bytes.Repeat([]byte{0x5c}, sha1.BlockSize)
+	for i, b := range key {
+		innerPad[i] ^= b
+		outerPad[i] ^= b
+	}
+	h := sha1.New()
+	for _, chunk := range chunks {
+		h.Write(innerPad)
+		h.Write(chunk)
+		inner := h.Sum(nil)
+		h.Reset()
+		h.Write(outerPad)
+		h.Write(inner)
+	}
+	return h.Sum(nil)
 }
 
 // deriveMasterKey derives the 24-byte master key from a passphrase with PBKDF2-HMAC-SHA1 and the database blob's

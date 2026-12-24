@@ -165,7 +165,7 @@ Every error wraps one of these where it applies, so callers use `errors.Is`. The
 
 1. Parse the 20-byte file header and check the `kych` signature.
 2. Read the table directory at the header's offset and validate the table count against the file size before allocating anything.
-3. Parse every table header and its record offsets.
+3. Parse every table header and its record slots, skipping the free slots that deleted records leave.
 4. Read the SchemaAttributes table (0x00000002) with its bootstrap schema: `RelationID`, `AttributeID`, `AttributeNameFormat`, `AttributeName`, `AttributeNameID`, `AttributeFormat`. Every other table's schema, attribute names and formats, comes from these records.
 5. Locate the database blob in the Metadata table.
 
@@ -176,17 +176,17 @@ Attributes are read by name through the table's schema and decoded by the declar
 Unlocking:
 
 1. Take the master key, or derive it with `PBKDF2(passphrase, salt, 1000, 24, SHA-1)`, where the passphrase is the password or, on macOS 26.4 and later, `HMAC-SHA256(entropy, password)`.
-2. Decrypt the database key from the database blob with 3DES-CBC.
-3. Unwrap each SymmetricKey record (RFC 3217) and index the keys by the SSGP label they serve.
+2. Decrypt the database key from the database blob with 3DES-CBC, and check the credential against the blob's signature.
+3. Unwrap each SymmetricKey record (RFC 3217) and index the keys by the SSGP label they serve. A keychain without password items has none.
 4. Store the database key and the record keys only if all of this succeeds.
 
 Reading a password record: parse its blob as SSGP, look up the record key by label, and decrypt with 3DES-CBC. A private key is unwrapped with the database key; the PKCS#8 data follows a 12-byte prefix.
 
 ## 5. Testing
 
-### Fixture
+### Fixtures
 
-`testdata/test.keychain-db` is a keychain created with the macOS `security` command. It contains no personal information.
+`testdata/test.keychain-db` is a keychain created with the macOS `security` command. Its blob version is `0x100`, and it contains no personal information.
 
 - Password: `keychainbreaker-test`
 - Master key: `4557eb716bbf20200945109cf3b884af9aca72e890e47c07`, PBKDF2 of the password
@@ -200,11 +200,18 @@ Reading a password record: parse its blob as SSGP, look up the record key by lab
 | PrivateKey | 93B7C5C0 | - | RSA 2048-bit | 20-byte label |
 | X509Certificate | keychainbreaker-test | - | self-signed | - |
 
+Two more, with the same password, were created the same way on macOS 27.3 under `~/Library/Keychains`, which gives them blob version `0x200`:
+
+| File | Contents |
+| --- | --- |
+| `testdata/deleted.keychain-db` | generic passwords `item-1` to `item-5` with 2 and 3 deleted, internet passwords `host-1` to `host-3` with 1 deleted |
+| `testdata/signing.keychain-db` | an RSA 2048-bit private key and its self-signed certificate, no password items |
+
 ### Coverage
 
 - **End to end:** every record type against the fixture, field by field, unlocked by password and by key; metadata from a locked keychain.
-- **Unlock semantics:** wrong credentials, retry after a failure, a failure after a success, key length, the entropy derivation (a known-answer test) and entropy-plist decoding.
-- **Parsing:** the bounds helper, each binary structure, truncated and oversized inputs, including a table count that once triggered a 64 MiB allocation.
+- **Unlock semantics:** wrong credentials, retry after a failure, a failure after a success, key length, the blob signature, a keychain without password items, the entropy derivation (a known-answer test) and entropy-plist decoding.
+- **Parsing:** the bounds helper, each binary structure, records that follow deleted ones, truncated and oversized inputs, including a table count that once triggered a 64 MiB allocation.
 - **Schema:** the discovered formats, and attribute decoding by format.
 - **Concurrency:** parallel opening, unlocking and extraction under `-race`.
 - **Fuzzing:** `FuzzOpenBytes` mutates the fixture through parsing, unlocking and extraction.

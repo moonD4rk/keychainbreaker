@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	testKeychainPath = "testdata/test.keychain-db"
-	testPassword     = "keychainbreaker-test"
+	testKeychainPath    = "testdata/test.keychain-db"    // blob version 0x100
+	deletedKeychainPath = "testdata/deleted.keychain-db" // blob version 0x200, with items deleted between others
+	signingKeychainPath = "testdata/signing.keychain-db" // blob version 0x200, without password items
+	testPassword        = "keychainbreaker-test"
 	// testMasterKeyHex is what PBKDF2-HMAC-SHA1 derives from testPassword.
 	testMasterKeyHex = "4557eb716bbf20200945109cf3b884af9aca72e890e47c07"
 )
