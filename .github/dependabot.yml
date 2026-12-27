@@ -1,7 +1,8 @@
 version: 2
 
 updates:
-  - package-ecosystem: cargo
+  # A bump that raises the go directive above 1.20 fails CI: the library must keep building on Go 1.20
+  - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
@@ -11,23 +12,26 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+
+  - package-ecosystem: gomod
+    directory: /cmd/keychainbreaker
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # The release workflow moves the CLI to each new library version
+      - dependency-name: github.com/moond4rk/keychainbreaker
+      # pflag 1.1 prints bool flags as --flag[=true|false]; take it only when cobra requires it
+      - dependency-name: github.com/spf13/pflag
     groups:
-      # These share trait versions, so they only build when they move together
-      rustcrypto:
-        patterns:
-          - cbc
-          - des
-          - hmac
-          - pbkdf2
-          - rsa
-          - sha1
-          - sha2
-      cargo:
+      cli:
         patterns:
           - "*"
-        update-types:
-          - minor
-          - patch
 
   - package-ecosystem: github-actions
     directory: /
