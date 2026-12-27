@@ -16,7 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `crates/keychainbreaker/`: the library. No CLI dependencies.
 - `crates/keychainbreaker-cli/`: the `keychainbreaker` binary.
 
-Both are edition 2024, MSRV 1.100. The MSRV follows the latest stable Rust, so the newest syntax and std APIs are fair game.
+Both are edition 2024, MSRV 1.101. The MSRV follows the latest stable Rust, so the newest syntax and std APIs are fair game.
 
 The Go version lives on the `go` branch and only gets bug fixes. HackBrowserData v1 builds on it.
 

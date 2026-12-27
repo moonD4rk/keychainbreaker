@@ -12,7 +12,7 @@
 
 [crates.io](https://crates.io/crates/keychainbreaker) · [Docs](https://docs.rs/keychainbreaker) · [Go version](https://github.com/moonD4rk/keychainbreaker/tree/go)
 
-[![CI](https://github.com/moonD4rk/keychainbreaker/actions/workflows/ci.yml/badge.svg)](https://github.com/moonD4rk/keychainbreaker/actions/workflows/ci.yml) [![crates.io](https://img.shields.io/crates/v/keychainbreaker.svg)](https://crates.io/crates/keychainbreaker) [![docs.rs](https://img.shields.io/docsrs/keychainbreaker)](https://docs.rs/keychainbreaker) [![codecov](https://codecov.io/gh/moonD4rk/keychainbreaker/branch/main/graph/badge.svg)](https://codecov.io/gh/moonD4rk/keychainbreaker) [![dependency status](https://deps.rs/repo/github/moonD4rk/keychainbreaker/status.svg)](https://deps.rs/repo/github/moonD4rk/keychainbreaker) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) [![MSRV](https://img.shields.io/badge/MSRV-1.100-blue.svg)](https://blog.rust-lang.org/)
+[![CI](https://github.com/moonD4rk/keychainbreaker/actions/workflows/ci.yml/badge.svg)](https://github.com/moonD4rk/keychainbreaker/actions/workflows/ci.yml) [![crates.io](https://img.shields.io/crates/v/keychainbreaker.svg)](https://crates.io/crates/keychainbreaker) [![docs.rs](https://img.shields.io/docsrs/keychainbreaker)](https://docs.rs/keychainbreaker) [![codecov](https://codecov.io/gh/moonD4rk/keychainbreaker/branch/main/graph/badge.svg)](https://codecov.io/gh/moonD4rk/keychainbreaker) [![dependency status](https://deps.rs/repo/github/moonD4rk/keychainbreaker/status.svg)](https://deps.rs/repo/github/moonD4rk/keychainbreaker) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) [![MSRV](https://img.shields.io/badge/MSRV-1.101-blue.svg)](https://blog.rust-lang.org/)
 
 <img src="https://raw.githubusercontent.com/moonD4rk/keychainbreaker/main/assets/readme/demo.png" alt="keychainbreaker dump exporting a keychain to JSON" width="724">
 
@@ -152,7 +152,7 @@ Table schemas are read from the file itself rather than hard-coded. [RFC 001](ht
 
 - Supported: `.keychain` and `.keychain-db` files from OS X 10.6 through macOS 27, on any host OS
 - Not supported: `keychain-2.db` (iCloud Keychain) and Secure Enclave protected keys
-- Rust: edition 2024, MSRV 1.100
+- Rust: edition 2024, MSRV 1.101
 
 ## Building from Source
 

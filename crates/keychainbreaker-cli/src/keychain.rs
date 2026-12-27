@@ -137,8 +137,9 @@ fn prompt_password() -> Result<Vec<u8>> {
         bail!("no password: stdin is not a terminal, use --password-stdin or --key");
     }
     stderr!("Enter keychain password: ");
+    let mut stderr = io::stderr();
     let config = rpassword::ConfigBuilder::new()
-        .output_writer(io::stderr())
+        .output_writer(&mut stderr)
         .build();
     let password = rpassword::read_password_with_config(config).context("read password")?;
     Ok(password.into_bytes())
