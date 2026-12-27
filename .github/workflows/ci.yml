@@ -18,153 +18,182 @@ defaults:
   run:
     shell: bash
 
+env:
+  CARGO_BUILD_WARNINGS: deny
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
 jobs:
-  lint:
-    name: Lint (${{ matrix.module }})
+  format:
+    name: Format
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - module: library
-            directory: .
-          - module: cli
-            directory: cmd/keychainbreaker
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
-          cache-dependency-path: ${{ matrix.directory }}/go.sum
+      # rustfmt.toml uses nightly-only options
+      - name: Install rustfmt
+        run: rustup toolchain install nightly --profile minimal --component rustfmt --no-self-update
 
-      - name: Use the library from this commit
-        if: matrix.module == 'cli'
-        run: go work init . ./cmd/keychainbreaker
+      - name: Check Rust
+        run: cargo +nightly fmt --all --check
 
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
-          version: v2.15.0
-          working-directory: ${{ matrix.directory }}
+          tool: taplo
+
+      - name: Check TOML
+        run: taplo fmt --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --all-features --locked
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Test
+        run: cargo test --workspace --all-features --locked
 
   library:
-    name: Library (Go ${{ matrix.go }}, ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Library alone
+    runs-on: ubuntu-latest
     timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # A workspace build unifies features, which hides one the library uses but does not declare
+      - name: Build
+        run: cargo build -p keychainbreaker --locked
+
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust version Cargo.toml declares
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -er '.packages[0].rust_version')
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          rustup default "$version"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build
+        run: cargo build --workspace --locked
+
+  deny:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build the documentation
+        run: cargo doc --workspace --lib --all-features --no-deps --locked
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        go: ["1.20", stable]
-    env:
-      GOWORK: "off"
-      RACE: ${{ matrix.os != 'windows-latest' && '-race' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ matrix.go }}
-
-      # Consumers such as HackBrowserData build the library with Go 1.20
-      - name: Keep the library on go 1.20
-        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.20'
+      - name: Install Rust
         run: |
-          if ! grep -qx 'go 1.20' go.mod; then
-            echo "::error file=go.mod::the library must declare 'go 1.20'"
-            exit 1
-          fi
-          if grep -q '^toolchain' go.mod; then
-            echo "::error file=go.mod::the library must not pin a toolchain"
-            exit 1
-          fi
+          rustup toolchain install stable --profile minimal --component llvm-tools-preview --no-self-update
+          rustup default stable
 
-      - name: Vet
-        run: go vet ./...
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-llvm-cov
 
-      - name: Test
-        run: go test ${RACE:+"$RACE"} -coverprofile=coverage.out ./...
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Measure
+        run: cargo llvm-cov --workspace --all-features --locked --lcov --output-path lcov.info
 
       - name: Upload coverage
-        if: matrix.os == 'ubuntu-latest' && matrix.go == 'stable'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
-          files: ./coverage.out
+          files: lcov.info
           flags: unittests
           fail_ci_if_error: false
-
-  cli:
-    name: CLI (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    env:
-      RACE: ${{ matrix.os != 'windows-latest' && '-race' || '' }}
-    defaults:
-      run:
-        working-directory: cmd/keychainbreaker
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
-          cache-dependency-path: cmd/keychainbreaker/go.sum
-
-      - name: Check go.mod and go.sum are tidy
-        if: runner.os == 'Linux'
-        env:
-          GOWORK: "off"
-        run: go mod tidy -diff
-
-      # The CLI must build against the library in the same commit, not only the published one it pins
-      - name: Use the library from this commit
-        working-directory: .
-        run: go work init . ./cmd/keychainbreaker
-
-      - name: Build
-        run: go build ./...
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Test
-        run: go test ${RACE:+"$RACE"} ./...
-
-  vulncheck:
-    name: Vulnerabilities
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
-          cache-dependency-path: cmd/keychainbreaker/go.sum
-
-      - name: Use the library from this commit
-        run: go work init . ./cmd/keychainbreaker
-
-      - name: Run govulncheck on the CLI and the library code it reaches
-        working-directory: cmd/keychainbreaker
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   typos:
     name: Spelling
@@ -178,20 +207,6 @@ jobs:
       - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
         with:
           config: ./.typos.toml
-
-  release-config:
-    name: Release config
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          version: "~> v2"
-          args: check
 
   workflows:
     name: Workflow security
@@ -208,7 +223,7 @@ jobs:
           advanced-security: false
 
   gate:
-    needs: [lint, library, cli, vulncheck, typos, release-config, workflows]
+    needs: [format, clippy, test, library, msrv, deny, docs, coverage, typos, workflows]
     # always(): a skipped job reports success to a ruleset, so this one must run even after a failure or a cancel
     if: always()
     runs-on: ubuntu-latest

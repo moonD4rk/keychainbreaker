@@ -21,7 +21,7 @@ coverage:
 
 # Paths excluded from coverage calculation
 ignore:
-  - "testdata/**/*"       # Test fixtures
+  - "crates/*/tests/**/*" # Tests and their fixtures
 
 # PR comment configuration - Show detailed coverage information in PRs
 comment:
@@ -35,5 +35,5 @@ comment:
 flags:
   unittests:
     paths:
-      - "*.go"                  # Root level library code
+      - "crates/"               # Library and CLI
     carryforward: false         # Don't use previous coverage data

@@ -1,0 +1,117 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.3.1"
+edition = "2024"
+rust-version = "1.101"
+license = "Apache-2.0"
+authors = ["moonD4rk"]
+repository = "https://github.com/moonD4rk/keychainbreaker"
+documentation = "https://docs.rs/keychainbreaker"
+readme = "README.md"
+
+# Dependency versions are pinned here and inherited by each member crate via
+# `dep_name.workspace = true`. Update once, propagate everywhere.
+[workspace.dependencies]
+# Cryptography (RustCrypto stack)
+des = "0.9"
+cbc = "0.2"
+hmac = "0.13"
+sha1 = "0.11"
+sha2 = "0.11"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+
+# Encoding and parsing
+hex = "0.4"
+base64 = "0.23"
+roxmltree = "0.21"
+time = "0.3"
+
+# Error derive
+thiserror = "2"
+
+# Diagnostics and secret hygiene
+log = { version = "0.4", features = ["kv"] }
+zeroize = "1"
+
+# CLI-only
+clap = { version = "4", features = ["derive", "wrap_help"] }
+rpassword = "8"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+
+# Dev / test
+assert_cmd = "2"
+rsa = "0.10"
+x509-parser = "0.18"
+
+# Lints applied to every member crate (opt-in via `[lints] workspace = true`).
+# Strict baseline: `clippy::all` denied, `pedantic`/`nursery`/`cargo` warned,
+# CI treats warnings as errors. Test code carries `#![expect(...)]` overrides
+# at the file top (unwrap/expect/panic) per project convention.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "deny", priority = -1 }
+nonstandard_style = { level = "deny", priority = -1 }
+future_incompatible = { level = "deny", priority = -1 }
+let_underscore = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unused_qualifications = "warn"
+unused_lifetimes = "warn"
+unused_extern_crates = "warn"
+unused_import_braces = "warn"
+elided_lifetimes_in_paths = "warn"
+single_use_lifetimes = "warn"
+unused_results = "warn"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+
+# Elevations above clippy::all
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+unreachable = "deny"
+mem_forget = "deny"
+get_unwrap = "deny"
+exit = "warn"
+indexing_slicing = "warn"
+
+# Attribute hygiene: prefer `#[expect]` over `#[allow]` so stale suppressions
+# self-report, and require a reason on every suppression.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+# Catch accidental use of std APIs newer than the declared `rust-version`.
+incompatible_msrv = "deny"
+
+# Pedantic / cargo lints that are too noisy in practice. Documented allows
+# rather than silent skips so future contributors see them.
+must_use_candidate = "allow"         # noisy on plain data structs
+multiple_crate_versions = "allow"    # transitive deps frequently disagree
+doc_markdown = "allow"               # false positives on acronyms (FourCC, PKCS, RFC nnnn)
+trivially_copy_pass_by_ref = "allow" # &[u8; 8] IVs as the cipher takes them; serde's skip_serializing_if
+redundant_pub_crate = "allow"        # contradicts rustc's unreachable_pub, which wants pub(crate)
+
+# release profile: same as Cargo default, but pinned for reproducibility
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

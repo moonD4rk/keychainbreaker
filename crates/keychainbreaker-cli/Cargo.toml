@@ -1,0 +1,35 @@
+[package]
+name = "keychainbreaker-cli"
+description = "Command-line tool to extract credentials from macOS Keychain files."
+keywords = ["macos", "keychain", "forensics", "cli"]
+categories = ["command-line-utilities", "cryptography"]
+version = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+authors = { workspace = true }
+repository = { workspace = true }
+readme = { workspace = true }
+
+[[bin]]
+name = "keychainbreaker"
+path = "src/main.rs"
+
+[dependencies]
+keychainbreaker = { path = "../keychainbreaker", version = "0.3" }
+clap = { workspace = true }
+rpassword = { workspace = true }
+anyhow = { workspace = true }
+log = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+time = { workspace = true, features = ["formatting"] }
+tempfile = { workspace = true }
+
+[dev-dependencies]
+assert_cmd = { workspace = true }
+
+[lints]
+workspace = true
