@@ -1,54 +1,33 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Project-specific instructions for Claude. Global rules in `~/.claude/CLAUDE.md` still apply.
 
-## Mandatory Rules
+## Architecture
 
-- **English Only**: All code, comments, documentation, and commit messages MUST be in English
-- **No Emoji**: Never use emoji in any file (code, docs, comments, commits)
-- **No Local Paths**: Never expose local machine paths in code, tests, or documentation
-- **No Backward Compatibility**: Breaking changes are acceptable. Prioritize optimal design and elegant code over backward compatibility. Do not deprecate, just remove or redesign
+Rust port of the Go library `github.com/moond4rk/keychainbreaker`. Cargo workspace with two member crates:
 
-## Project Overview
+- `crates/keychainbreaker/` — library. No CLI dependencies.
+- `crates/keychainbreaker-cli/` — `keychainbreaker` binary.
 
-**keychainbreaker** is a Go library for parsing and decrypting macOS Keychain files (`login.keychain-db`). It provides programmatic access to extract stored credentials from macOS Keychain database files.
+Both crates are edition 2024, MSRV 1.100: the latest stable, so the newest syntax and std APIs are fair game.
 
-The library uses only Go standard library (zero external dependencies).
-
-## Modules and Go Versions
-
-The repository holds two Go modules:
-
-- **Library** (repository root, `github.com/moond4rk/keychainbreaker`): `go 1.20`. Consumers such as HackBrowserData build it with Go 1.20, so never raise the `go` directive, add a `toolchain` line, or use anything newer than Go 1.20 (`slices`, `maps`, `cmp`, `log/slog`, the `min`/`max`/`clear` builtins, range over int). Newer toolchains compile such code without complaint; only the Go 1.20 leg of CI catches it.
-- **CLI** (`cmd/keychainbreaker`, its own `go.mod`): latest Go. It requires the published library version, and the release workflow moves that requirement forward.
-
-## Build and Development Commands
+## Development Workflow
 
 ```bash
-go work init . ./cmd/keychainbreaker            # Once per clone: build the CLI against the local library (go.work is gitignored)
-GOWORK=off go test -race ./...                  # Library tests
-(cd cmd/keychainbreaker && go test -race ./...) # CLI tests, against the local library
-golangci-lint run                               # Lint the library; run it in cmd/keychainbreaker for the CLI
-golangci-lint fmt                               # Format (gofumpt + goimports)
+cargo +nightly fmt --all                                             # format (nightly-only rustfmt options)
+cargo clippy --workspace --all-targets --all-features -- -D warnings  # lint
+cargo test  --workspace --all-features                                # test
+cargo build -p keychainbreaker --no-default-features                  # library alone (a required CI check)
+cargo deny check                                                      # supply-chain
 ```
 
-## Release
+Formatting requires nightly rustfmt — `rustfmt.toml` uses `group_imports` / `imports_granularity`, which are nightly-only. Only formatting needs nightly; everything else (build, test, MSRV) stays on stable.
 
-Run the Release workflow with a version such as `v0.3.0`; `dry-run` tests and builds a snapshot without publishing. It tags the library on `main`, waits for the Go module proxy, and opens a `chore(release): <version>` pull request that points the CLI at the new library. Merging that pull request tags `cmd/keychainbreaker/<version>` on the merge commit and publishes the binaries and the Homebrew cask.
+CI runs all of these on Linux / macOS / Windows. A PR must pass them. Workspace lints deny bare `#[allow]`: every suppression must be `#[expect(<lints>, reason = "...")]`, listing only the lints that actually fire (an unfulfilled `expect` is itself an error). In tests that means a module-level `#![expect(clippy::unwrap_used, clippy::expect_used, reason = "...")]` with whatever the test code triggers.
 
-## Code Quality Standards
+## Core Rules
 
-### Naming Conventions
-
-- Exported types: PascalCase
-- Internal types: camelCase
-- Constants: camelCase for internal
-
-### Testing Requirements
-
-- Test with real keychain fixtures in `testdata/`
-- Never hardcode local paths in tests
-
-## Reference
-
-- Related issue: https://github.com/moonD4rk/HackBrowserData/issues/519
+- No `unsafe` (`unsafe_code = forbid`).
+- Library code uses `Result`, not `panic!`/`unwrap`/`expect`.
+- Library does not depend on `clap` / `rpassword` / `serde_json` / `anyhow`.
+- New root-level files must be added to `.gitignore` (whitelist mode — root is ignored by default).

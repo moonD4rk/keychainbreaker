@@ -1,39 +1,31 @@
-# Ignore everything by default (whitelist approach).
-*
+# Whitelist mode. The user's global ~/.gitignore_global ignores everything
+# (`*`) except directory traversal (`!*/`). This file re-allows the specific
+# patterns and paths we want tracked. Anything not on this list is silently
+# ignored — adding a new file type to the repo means updating this file.
 
-# Allow git to traverse directories
-!*/
+# --- File types allowed anywhere in the tree
+!*.rs
+!*.toml
+!*.md
+!*.yml
+!*.yaml
+!*.lock
+# Test fixtures (binary). Checked in under crates/*/tests/data/.
+!*.keychain-db
+# Golden output of the Go CLI. Only here: a dump elsewhere holds real secrets.
+!/crates/keychainbreaker-cli/tests/data/*.json
 
-# === Source code ===
-!*.go
-!go.mod
-!go.sum
+# --- Root files without a recognized extension (root-only via leading `/`)
+!/.editorconfig
+!/.gitignore
+!/LICENSE
 
-# === Project root config ===
-!.gitattributes
-!.gitignore
-!.golangci.yml
-!.goreleaser.yml
-!.typos.toml
-!.codecov.yml
-!CLAUDE.md
-!LICENSE
+# --- Per-developer local notes (override the `!*.md` allow above)
+/CLAUDE.local.md
+/AGENTS.md
 
-# === Documentation ===
-!README.md
+# --- Build artifacts (override the extension allows above)
+target/
 
-# === GitHub ===
-!.github/dependabot.yml
-!.github/workflows/*.yml
-
-# === RFCs ===
-!rfcs/*.md
-
-# === Test fixtures ===
-!testdata/*.keychain-db
-
-# === Always ignore (override !*/) ===
-.git/
-.idea/
-.vscode/
-.DS_Store
+# --- Local-only working notes; never committed (overrides the `!*.md` allow).
+/rfcs/

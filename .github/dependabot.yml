@@ -1,49 +1,55 @@
 version: 2
 
 updates:
-  # A bump that raises the go directive above 1.20 fails CI: the library must keep building on Go 1.20
-  - package-ecosystem: gomod
+  - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
       day: monday
-    cooldown:
-      default-days: 7
+    open-pull-requests-limit: 5
     commit-message:
-      prefix: chore
-      include: scope
-
-  - package-ecosystem: gomod
-    directory: /cmd/keychainbreaker
-    schedule:
-      interval: weekly
-      day: monday
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: chore
-      include: scope
-    ignore:
-      # The release workflow moves the CLI to each new library version
-      - dependency-name: github.com/moond4rk/keychainbreaker
-      # pflag 1.1 prints bool flags as --flag[=true|false]; take it only when cobra requires it
-      - dependency-name: github.com/spf13/pflag
+      prefix: "deps"
+    # Bundle RustCrypto updates into a single PR — they tend to release together.
     groups:
-      cli:
+      rustcrypto:
         patterns:
-          - "*"
+          - des
+          - cbc
+          - hmac
+          - sha1
+          - sha2
+          - pbkdf2
+      time-stack:
+        patterns:
+          - time
+          - chrono
+      serde-stack:
+        patterns:
+          - serde
+          - serde_json
+      cli-stack:
+        patterns:
+          - clap
+          - clap_*
+          - anyhow
+          - rpassword
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
       day: monday
-    cooldown:
-      default-days: 7
     commit-message:
-      prefix: ci
-      include: scope
-    groups:
-      actions:
-        patterns:
-          - "*"
+      prefix: "ci"
+    ignore:
+      # `dtolnay/rust-toolchain` uses Rust version strings as refs
+      # (e.g. `@1.88` means "install Rust 1.88", not "action v1.88").
+      # Dependabot misreads these as semver action bumps and proposes
+      # nonsensical updates like `@1.88` -> `@1.100`. Ignore version
+      # updates for this action.
+      - dependency-name: "dtolnay/rust-toolchain"
+      # `taiki-e/install-action` is deliberately pinned to the floating `@v2`
+      # major tag. It ships ~20 releases a month, so pinning an exact patch
+      # would mean a bump PR nearly every workday for no safety gain: a version
+      # tag is mutable too, and real supply-chain pinning needs a commit SHA.
+      - dependency-name: "taiki-e/install-action"
