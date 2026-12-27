@@ -1,11 +1,13 @@
 //! 3DES-CBC, Apple's RFC 3217 key unwrapping and the master key derivation.
 
+use std::array;
+
 use cbc::Decryptor;
 use cbc::cipher::block_padding::NoPadding;
 use cbc::cipher::{BlockModeDecrypt, KeyIvInit};
 use des::TdesEde3;
 use hmac::{Hmac, KeyInit, Mac};
-use sha1::Sha1;
+use sha1::{Digest as _, Sha1};
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
@@ -14,7 +16,10 @@ use crate::error::{Error, Reason};
 const BLOCK_SIZE: usize = 8;
 pub(crate) const IV_LEN: usize = BLOCK_SIZE;
 pub(crate) const KEY_LEN: usize = 24;
+const SHA1_BLOCK_LEN: usize = 64;
 const PBKDF2_ITERATIONS: u32 = 1000;
+/// Database blobs of this version are signed with [`legacy_hmac`].
+const BLOB_VERSION_LEGACY: u32 = 0x0100;
 /// The fixed IV of Apple's CMS key wrapping (RFC 3217).
 const CMS_WRAP_IV: [u8; IV_LEN] = [0x4a, 0xdd, 0xa2, 0x2c, 0x79, 0xe8, 0x21, 0x05];
 /// The stage 2 ciphertext of a record key, which stage 1 leaves reversed at the start.
@@ -24,6 +29,10 @@ const RECORD_KEY_PREFIX_LEN: usize = 4;
 
 /// A three-key 3DES key: the master key, the database key or a record key.
 pub(crate) type Key = [u8; KEY_LEN];
+/// The HMAC-SHA1 key that signs the database blob.
+pub(crate) type SigningKey = [u8; 20];
+/// The HMAC-SHA1 of the database blob.
+pub(crate) type Signature = [u8; 20];
 
 /// Decrypts 3DES-CBC ciphertext and strips its PKCS#7 padding.
 pub(crate) fn decrypt_cbc(key: &Key, iv: &[u8; IV_LEN], data: &[u8]) -> Result<Vec<u8>, Reason> {
@@ -94,6 +103,42 @@ pub(crate) fn unwrap_private_key(
         .map_err(|error| format!("private key unwrap stage 2: {error}").into())
 }
 
+/// Whether `signature` is the one that `key` gives the `signed` bytes of a database blob.
+pub(crate) fn verify_blob(
+    version: u32,
+    key: &SigningKey,
+    signed: [&[u8]; 2],
+    signature: &Signature,
+) -> bool {
+    if version == BLOB_VERSION_LEGACY {
+        return legacy_hmac(key, signed) == *signature;
+    }
+    let [start, end] = signed;
+    Hmac::<Sha1>::new_from_slice(key).is_ok_and(|mac| {
+        mac.chain_update(start)
+            .chain_update(end)
+            .verify_slice(signature)
+            .is_ok()
+    })
+}
+
+/// BSAFE 4.0's HMAC-SHA1, which macOS keeps for old blobs: it wrongly restarts at every part.
+fn legacy_hmac(key: &SigningKey, parts: [&[u8]; 2]) -> Signature {
+    let pad = |fill: u8| -> [u8; SHA1_BLOCK_LEN] {
+        array::from_fn(|at| fill ^ key.get(at).copied().unwrap_or_default())
+    };
+    let (inner_pad, outer_pad) = (pad(0x36), pad(0x5c));
+    let mut hash = Sha1::new();
+    for part in parts {
+        hash.update(inner_pad);
+        hash.update(part);
+        let inner = hash.finalize_reset();
+        hash.update(outer_pad);
+        hash.update(inner);
+    }
+    hash.finalize().into()
+}
+
 /// Derives the master key with PBKDF2-HMAC-SHA1 from a passphrase: the password, or on macOS
 /// 26.4 and later the output of [`mix_entropy`].
 pub(crate) fn derive_master_key(passphrase: &[u8], salt: &[u8]) -> Zeroizing<Key> {
@@ -144,8 +189,8 @@ mod tests {
     // A known answer computed independently (Python hashlib) for the macOS 26.4 derivation.
     #[test]
     fn entropy_derivation_known_answer() {
-        let entropy: [u8; 32] = core::array::from_fn(|index| u8::try_from(index).unwrap());
-        let salt: [u8; 20] = core::array::from_fn(|index| u8::try_from(index).unwrap());
+        let entropy: [u8; 32] = array::from_fn(|index| u8::try_from(index).unwrap());
+        let salt: [u8; 20] = array::from_fn(|index| u8::try_from(index).unwrap());
         let passphrase = mix_entropy(&entropy, b"keychainbreaker-test").unwrap();
         assert_eq!(
             hex::encode(derive_master_key(passphrase.as_slice(), &salt)),

@@ -1,11 +1,14 @@
+use std::collections::BTreeMap;
+
 use keychainbreaker::{
     CertificateEncoding, CertificateType, GenericPassword, InternetPassword, KeyClass, KeyType,
+    Keychain,
 };
-use rsa::pkcs8::DecodePrivateKey;
+use rsa::pkcs8::{DecodePrivateKey, EncodePublicKey};
 use rsa::traits::PublicKeyParts;
 use x509_parser::prelude::{FromDer, X509Certificate};
 
-use crate::{SECRET, open, unlocked};
+use crate::{DELETED_PATH, PASSWORD, SECRET, SIGNING_PATH, open, unlocked};
 
 /// The generic passwords of the fixture, sorted by service and without their timestamps.
 fn want_generic_passwords(password: Option<&[u8]>) -> Vec<GenericPassword> {
@@ -95,6 +98,49 @@ fn generic_passwords() {
 fn internet_passwords() {
     let passwords = unlocked().internet_passwords().unwrap();
     assert_eq!(internet_without_times(passwords), want_internet_passwords());
+}
+
+#[test]
+fn records_behind_deleted_ones() {
+    let mut keychain = Keychain::open(DELETED_PATH).unwrap();
+    keychain.unlock_with_password(PASSWORD).unwrap();
+
+    let generic = keychain.generic_passwords().unwrap().into_iter();
+    let internet = keychain.internet_passwords().unwrap().into_iter();
+    let passwords: BTreeMap<_, _> = generic
+        .map(|item| (item.service, item.password))
+        .chain(internet.map(|item| (item.server, item.password)))
+        .map(|(name, password)| (name.unwrap(), password.unwrap()))
+        .collect();
+    let want = [
+        ("host-2.example.com", "web-2"),
+        ("host-3.example.com", "web-3"),
+        ("item-1", "password-1"),
+        ("item-4", "password-4"),
+        ("item-5", "password-5"),
+    ];
+    assert_eq!(
+        passwords,
+        BTreeMap::from(want.map(|(name, password)| (name.into(), password.into())))
+    );
+}
+
+#[test]
+fn private_key_of_a_keychain_without_passwords() {
+    let mut keychain = Keychain::open(SIGNING_PATH).unwrap();
+    assert!(keychain.unlock_with_password("wrong-password").is_err());
+    keychain.unlock_with_password(PASSWORD).unwrap();
+
+    let keys = keychain.private_keys().unwrap();
+    let certs = keychain.certificates().unwrap();
+    assert_eq!((keys.len(), certs.len()), (1, 1));
+    let key = rsa::PrivateKey::from_pkcs8_der(keys[0].data.as_deref().unwrap()).unwrap();
+    let (_, cert) = X509Certificate::from_der(&certs[0].data).unwrap();
+    assert_eq!(
+        key.to_public_key().to_public_key_der().unwrap().as_bytes(),
+        cert.public_key().raw,
+        "the key must belong to the certificate"
+    );
 }
 
 #[test]

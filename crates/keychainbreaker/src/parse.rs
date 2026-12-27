@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Write as _};
 
-use crate::crypto::IV_LEN;
+use crate::crypto::{IV_LEN, Signature};
 use crate::error::Reason;
 use crate::schema::TableSchema;
 
@@ -13,6 +13,7 @@ const TABLE_HEADER_LEN: usize = 28;
 /// Size, number, two unknown words, blob size, reserved.
 const RECORD_HEADER_WORDS: usize = 6;
 const DB_BLOB_LEN: usize = 92;
+const DB_BLOB_SIGNATURE_OFFSET: usize = 72;
 const KEY_BLOB_HEADER_LEN: usize = 24;
 /// `ssgp` followed by a 16-byte label.
 pub(crate) const SSGP_LABEL_LEN: usize = 20;
@@ -144,12 +145,13 @@ pub(crate) struct Table {
 
 impl Table {
     pub(crate) fn parse(buf: &[u8], offset: usize) -> Result<Self, Reason> {
-        let (id, count) = span(buf, offset, TABLE_HEADER_LEN)
-            .and_then(|header| Some((read_u32(header, 4)?, read_u32(header, 8)?)))
+        // A deleted record leaves a free slot (0 or odd), so slots outnumber the live records.
+        let (id, slots) = span(buf, offset, TABLE_HEADER_LEN)
+            .and_then(|header| Some((read_u32(header, 4)?, read_u32(header, 24)?)))
             .ok_or("table header exceeds the file")?;
         let list = buf.get(offset + TABLE_HEADER_LEN..).unwrap_or_default();
         let record_offsets = words(list)
-            .take(count as usize)
+            .take(slots as usize)
             .filter(|&offset| offset != 0 && offset.is_multiple_of(4))
             .collect();
         Ok(Self {
@@ -180,6 +182,7 @@ pub(crate) struct DbBlob {
     pub(crate) total_length: u32,
     pub(crate) salt: [u8; SALT_LEN],
     pub(crate) iv: [u8; IV_LEN],
+    pub(crate) signature: Signature,
 }
 
 impl DbBlob {
@@ -192,9 +195,23 @@ impl DbBlob {
                     total_length: read_u32(blob, 12)?,
                     salt: array(blob, 44)?,
                     iv: array(blob, 64)?,
+                    signature: array(blob, DB_BLOB_SIGNATURE_OFFSET)?,
                 })
             })
             .ok_or_else(|| "database blob exceeds the file".into())
+    }
+
+    /// What the signature covers in `blob`, which starts with the database blob: all of it but
+    /// the signature.
+    pub(crate) fn signed_parts<'a>(&self, blob: &'a [u8]) -> Result<[&'a [u8]; 2], Reason> {
+        blob.get(..self.total_length as usize)
+            .and_then(|blob| {
+                Some([
+                    blob.get(..DB_BLOB_SIGNATURE_OFFSET)?,
+                    blob.get(DB_BLOB_LEN..)?,
+                ])
+            })
+            .ok_or_else(|| "database blob out of bounds".into())
     }
 
     /// The wrapped database key in `blob`, which starts with the database blob.
@@ -403,10 +420,10 @@ mod tests {
     }
 
     #[test]
-    fn table_caps_record_count() {
+    fn table_caps_slot_count() {
         let mut buf = vec![0_u8; TABLE_HEADER_LEN + 2 * U32_LEN];
         buf[4..8].copy_from_slice(&TableId::GENERIC_PASSWORD.0.to_be_bytes());
-        buf[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+        buf[24..28].copy_from_slice(&u32::MAX.to_be_bytes());
         buf[TABLE_HEADER_LEN..TABLE_HEADER_LEN + 4].copy_from_slice(&8_u32.to_be_bytes());
         buf[TABLE_HEADER_LEN + 4..].copy_from_slice(&3_u32.to_be_bytes());
 
@@ -414,6 +431,17 @@ mod tests {
         assert_eq!(table.id, TableId::GENERIC_PASSWORD);
         assert_eq!(table.record_offsets, [8]);
         assert!(Table::parse(&buf, buf.len()).is_err());
+    }
+
+    #[test]
+    fn table_reads_past_free_slots() {
+        let slots = [0, 29, 40, 80_u32];
+        let mut buf = vec![0_u8; TABLE_HEADER_LEN];
+        buf[8..12].copy_from_slice(&2_u32.to_be_bytes()); // live records
+        buf[24..28].copy_from_slice(&4_u32.to_be_bytes());
+        buf.extend(slots.into_iter().flat_map(u32::to_be_bytes));
+
+        assert_eq!(Table::parse(&buf, 0).unwrap().record_offsets, [40, 80]);
     }
 
     #[test]

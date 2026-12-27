@@ -168,10 +168,9 @@ impl Keychain {
         Ok(Some(table.records(&self.buf, schema)))
     }
 
-    /// The wrapped database key that follows the database blob header.
-    fn encrypted_db_key(&self) -> Result<&[u8]> {
-        let blob = self.buf.get(self.db_blob_offset..).unwrap_or_default();
-        Ok(self.db_blob.ciphertext(blob)?)
+    /// The file from the database blob on.
+    fn db_blob_bytes(&self) -> &[u8] {
+        self.buf.get(self.db_blob_offset..).unwrap_or_default()
     }
 
     /// The keychain password hash for offline cracking, `$keychain$*<salt>*<iv>*<ciphertext>` in
@@ -192,7 +191,7 @@ impl Keychain {
     ///
     /// [`Error::ParseFailed`] when the encrypted database key lies outside the file.
     pub fn password_hash(&self) -> Result<String> {
-        let encrypted = self.encrypted_db_key()?;
+        let encrypted = self.db_blob.ciphertext(self.db_blob_bytes())?;
         Ok(format!(
             "$keychain$*{}*{}*{}",
             hex::encode(self.db_blob.salt),

@@ -6,7 +6,7 @@ use zeroize::{Zeroize as _, Zeroizing};
 
 use super::Keychain;
 use crate::crypto::{
-    IV_LEN, KEY_LEN, Key, decrypt_cbc, derive_master_key, mix_entropy, unwrap_key,
+    IV_LEN, KEY_LEN, Key, decrypt_cbc, derive_master_key, mix_entropy, unwrap_key, verify_blob,
 };
 use crate::error::{Error, Reason, Result};
 use crate::parse::{KeyBlobHeader, Record, SSGP_LABEL_LEN, TableId};
@@ -102,11 +102,7 @@ impl Keychain {
     }
 
     fn unlock(&mut self, master_key: &Key) -> Result<()> {
-        let encrypted = self.encrypted_db_key()?;
-        let plain = decrypt_cbc(master_key, &self.db_blob.iv, encrypted)
-            .map(Zeroizing::new)
-            .map_err(|_| Error::WrongKey)?;
-        let db_key: Zeroizing<Key> = Zeroizing::new(*plain.first_chunk().ok_or(Error::WrongKey)?);
+        let db_key = self.decrypt_db_key(master_key)?;
         let record_keys = self.recover_record_keys(&db_key)?;
         log::debug!(record_keys = record_keys.len(); "unlocked");
         self.secrets = Some(Secrets {
@@ -114,6 +110,27 @@ impl Keychain {
             record_keys,
         });
         Ok(())
+    }
+
+    /// Proves the master key by the blob's signature, as securityd does: one wrong key in 256
+    /// decrypts to valid padding.
+    fn decrypt_db_key(&self, master_key: &Key) -> Result<Zeroizing<Key>> {
+        let blob = self.db_blob_bytes();
+        let encrypted = self.db_blob.ciphertext(blob)?;
+        let signed = self.db_blob.signed_parts(blob)?;
+        let plain = decrypt_cbc(master_key, &self.db_blob.iv, encrypted)
+            .map(Zeroizing::new)
+            .map_err(|_| Error::WrongKey)?;
+        let (db_key, rest) = plain.split_first_chunk().ok_or(Error::WrongKey)?;
+        let signing_key = rest.first_chunk().ok_or(Error::WrongKey)?;
+        verify_blob(
+            self.db_blob.version,
+            signing_key,
+            signed,
+            &self.db_blob.signature,
+        )
+        .then(|| Zeroizing::new(*db_key))
+        .ok_or(Error::WrongKey)
     }
 
     /// Unwraps the per-record keys in the SymmetricKey table, indexed by the SSGP label they
@@ -133,9 +150,6 @@ impl Keychain {
             })
             .collect();
         log::debug!(keys = keys.len(), records = total; "recovered record keys");
-        if keys.is_empty() {
-            return Err(Error::WrongKey);
-        }
         Ok(keys)
     }
 }
@@ -159,5 +173,48 @@ impl<'a> WrappedKey<'a> {
             ciphertext: header.ciphertext(record.payload)?,
             iv: header.iv,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        reason = "tests assert on known fixtures"
+    )]
+
+    use std::assert_matches;
+
+    use super::*;
+
+    const TEST: &[u8] = include_bytes!("../../tests/data/test.keychain-db");
+    const SIGNING: &[u8] = include_bytes!("../../tests/data/signing.keychain-db");
+
+    /// Unlocks a copy of `keychain` after `change` has edited its database blob.
+    fn unlock_changed(keychain: &[u8], change: impl FnOnce(&mut [u8])) -> Result<()> {
+        let mut bytes = keychain.to_vec();
+        let blob = Keychain::from_bytes(keychain)?.db_blob_offset;
+        change(&mut bytes[blob..]);
+        Keychain::from_bytes(bytes)?.unlock_with_password("keychainbreaker-test")
+    }
+
+    #[test]
+    fn an_altered_blob_is_refused() {
+        for keychain in [TEST, SIGNING] {
+            unlock_changed(keychain, |_| {}).unwrap();
+            // The idle timeout is signed but not encrypted.
+            let altered = unlock_changed(keychain, |blob| blob[36] ^= 1);
+            assert_matches!(altered, Err(Error::WrongKey));
+        }
+    }
+
+    #[test]
+    fn a_blob_shorter_than_its_header_is_malformed() {
+        let shortened = unlock_changed(TEST, |blob| {
+            blob[8..12].fill(0); // start of the wrapped database key
+            blob[12..16].copy_from_slice(&48_u32.to_be_bytes()); // total length
+        });
+        assert_matches!(shortened, Err(Error::ParseFailed(_)));
     }
 }
