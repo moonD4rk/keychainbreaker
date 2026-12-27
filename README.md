@@ -1,14 +1,31 @@
-# keychainbreaker-rs
+<div align="center">
+<a href="https://moond4rk.com">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/moonD4rk/keychainbreaker/main/assets/brand/mark-dark.svg">
+  <img src="https://raw.githubusercontent.com/moonD4rk/keychainbreaker/main/assets/brand/mark.svg" alt="keychainbreaker logo" width="128" height="128">
+</picture>
+</a>
 
-[![CI](https://github.com/moonD4rk/keychainbreaker-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/moonD4rk/keychainbreaker-rs/actions/workflows/ci.yml) [![crates.io](https://img.shields.io/crates/v/keychainbreaker.svg)](https://crates.io/crates/keychainbreaker) [![docs.rs](https://img.shields.io/docsrs/keychainbreaker)](https://docs.rs/keychainbreaker) [![codecov](https://codecov.io/gh/moonD4rk/keychainbreaker-rs/branch/main/graph/badge.svg)](https://codecov.io/gh/moonD4rk/keychainbreaker-rs) [![dependency status](https://deps.rs/repo/github/moonD4rk/keychainbreaker-rs/status.svg)](https://deps.rs/repo/github/moonD4rk/keychainbreaker-rs) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) [![MSRV](https://img.shields.io/badge/MSRV-1.100-blue.svg)](https://blog.rust-lang.org/)
+# keychainbreaker
+
+**A Rust library and CLI that read and decrypt macOS Keychain files, on any platform.**
+
+[crates.io](https://crates.io/crates/keychainbreaker) · [Docs](https://docs.rs/keychainbreaker) · [Go version](https://github.com/moonD4rk/keychainbreaker/tree/go)
+
+[![CI](https://github.com/moonD4rk/keychainbreaker/actions/workflows/ci.yml/badge.svg)](https://github.com/moonD4rk/keychainbreaker/actions/workflows/ci.yml) [![crates.io](https://img.shields.io/crates/v/keychainbreaker.svg)](https://crates.io/crates/keychainbreaker) [![docs.rs](https://img.shields.io/docsrs/keychainbreaker)](https://docs.rs/keychainbreaker) [![codecov](https://codecov.io/gh/moonD4rk/keychainbreaker/branch/main/graph/badge.svg)](https://codecov.io/gh/moonD4rk/keychainbreaker) [![dependency status](https://deps.rs/repo/github/moonD4rk/keychainbreaker/status.svg)](https://deps.rs/repo/github/moonD4rk/keychainbreaker) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE) [![MSRV](https://img.shields.io/badge/MSRV-1.100-blue.svg)](https://blog.rust-lang.org/)
+
+<img src="https://raw.githubusercontent.com/moonD4rk/keychainbreaker/main/assets/readme/demo.png" alt="keychainbreaker dump exporting a keychain to JSON" width="724">
+
+</div>
+
+> [!NOTE]
+> **Not released yet.** This branch holds the Rust version, which will ship as 0.4.0; until then, `cargo install --git https://github.com/moonD4rk/keychainbreaker keychainbreaker-cli` builds it. crates.io has an older 0.3.1 with a different API. Homebrew and the [releases](https://github.com/moonD4rk/keychainbreaker/releases) have v0.3.1 of the Go version, whose source is on the [`go`](https://github.com/moonD4rk/keychainbreaker/tree/go) branch.
 
 A Rust library and CLI that read and decrypt macOS Keychain files (`login.keychain-db`). It parses the file itself, so it runs on Linux, macOS and Windows with no macOS APIs and no `unsafe`, and extracts:
 
 - **Generic passwords**: app credentials such as Chrome Safe Storage or Wi-Fi passwords
 - **Internet passwords**: website, server and file share credentials
 - **Private keys** (PKCS#8) and **X.509 certificates**
-
-It is a port of the Go library [`keychainbreaker`](https://github.com/moond4rk/keychainbreaker) and tracks its releases: the CLI writes the same JSON and the same `-v` logs, byte for byte.
 
 | Crate | Purpose |
 | --- | --- |
@@ -18,10 +35,11 @@ It is a port of the Go library [`keychainbreaker`](https://github.com/moond4rk/k
 ## CLI
 
 ```bash
+brew install moond4rk/tap/keychainbreaker
 cargo install keychainbreaker-cli
 ```
 
-Every command reads `~/Library/Keychains/login.keychain-db` unless `-f` names another file, and `-v` prints diagnostics to stderr.
+Binaries are on [GitHub Releases](https://github.com/moonD4rk/keychainbreaker/releases). Every command reads `~/Library/Keychains/login.keychain-db` unless `-f` names another file, and `-v` prints diagnostics to stderr.
 
 ### dump
 
@@ -118,16 +136,17 @@ A master key captured from `securityd` ([lldb steps](https://github.com/moonD4rk
 
 ## How It Works
 
-```
-Password --> PBKDF2 --> Master Key --> DB Key --> Per-Record Keys --> Plaintext
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/moonD4rk/keychainbreaker/main/assets/readme/how-it-works-dark.svg">
+  <img src="https://raw.githubusercontent.com/moonD4rk/keychainbreaker/main/assets/readme/how-it-works.svg" alt="Password, master key, database key, record keys, plaintext" width="900">
+</picture>
 
 1. **Master key**: PBKDF2-HMAC-SHA1 of the password, or on macOS 26.4+ of `HMAC-SHA256(entropy, password)`
 2. **Database key**: decrypted from the keychain's metadata blob with the master key
 3. **Record keys**: unwrapped with the database key (RFC 3217 Triple-DES key wrap), as are private keys
 4. **Passwords**: decrypted with their record keys, 3DES-CBC
 
-Table schemas are read from the file itself rather than hard-coded. The Go project's [RFC 001](https://github.com/moonD4rk/keychainbreaker/blob/main/rfcs/001-keychain-encryption.md) describes the format in full.
+Table schemas are read from the file itself rather than hard-coded. [RFC 001](https://github.com/moonD4rk/keychainbreaker/blob/go/rfcs/001-keychain-encryption.md) on the `go` branch describes the format in full.
 
 ## Compatibility
 
@@ -138,8 +157,8 @@ Table schemas are read from the file itself rather than hard-coded. The Go proje
 ## Building from Source
 
 ```bash
-git clone https://github.com/moonD4rk/keychainbreaker-rs
-cd keychainbreaker-rs
+git clone https://github.com/moonD4rk/keychainbreaker
+cd keychainbreaker
 
 cargo build --workspace                            # build library + CLI
 cargo test  --workspace --all-features             # run the test suite
@@ -152,4 +171,4 @@ This tool is for authorized security testing, digital forensics, and credential 
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE). Same as the upstream Go project.
+[Apache-2.0](LICENSE)

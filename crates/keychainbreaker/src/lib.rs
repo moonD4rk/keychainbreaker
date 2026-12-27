@@ -1,8 +1,7 @@
 //! Reads macOS Keychain files (`login.keychain-db`) and decrypts the credentials they hold.
 //!
 //! It parses the CSSM database format directly, discovering each table's schema from the file,
-//! so it needs no macOS API and runs on any platform. It is a port of the Go library
-//! [`github.com/moond4rk/keychainbreaker`](https://github.com/moond4rk/keychainbreaker).
+//! so it needs no macOS API and runs on any platform.
 //!
 //! # Open, unlock, read
 //!

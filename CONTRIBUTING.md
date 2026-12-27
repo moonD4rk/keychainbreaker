@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for considering a contribution. This project is a Rust port of <https://github.com/moond4rk/keychainbreaker>.
+Thanks for considering a contribution. The Go version lives on the `go` branch and only gets bug fixes; everything else goes to `main`.
 
 ## Before You Start
 
@@ -33,7 +33,6 @@ CI runs the same gates on Ubuntu, macOS, and Windows.
 
 - **No `unsafe` code.** The workspace forbids it via the lint set.
 - **No `.unwrap()` / `.expect()` / `panic!()` in library code.** Bubble errors via `Result<T, Error>`. Tests are allowed to unwrap.
-- **Match the Go library's behavior.** When in doubt, look at <https://github.com/moond4rk/keychainbreaker>. Same input → same output.
 - **Library does not depend on `clap`, `rpassword`, `serde_json`, or `anyhow`.** Those are CLI-only.
 - **Default to no comments.** Use self-documenting names. Add a comment only when the *why* is non-obvious.
 

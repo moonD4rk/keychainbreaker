@@ -1,31 +1,51 @@
-# Whitelist mode. The user's global ~/.gitignore_global ignores everything
-# (`*`) except directory traversal (`!*/`). This file re-allows the specific
-# patterns and paths we want tracked. Anything not on this list is silently
-# ignored — adding a new file type to the repo means updating this file.
+# Ignore everything by default (whitelist approach).
+*
 
-# --- File types allowed anywhere in the tree
-!*.rs
-!*.toml
-!*.md
-!*.yml
-!*.yaml
-!*.lock
-# Test fixtures (binary). Checked in under crates/*/tests/data/.
-!*.keychain-db
-# Golden output of the Go CLI. Only here: a dump elsewhere holds real secrets.
+# Allow git to traverse directories
+!*/
+
+# === Rust ===
+!/Cargo.toml
+!/Cargo.lock
+!/clippy.toml
+!/deny.toml
+!/rustfmt.toml
+!/crates/*/Cargo.toml
+!/crates/**/*.rs
+
+# === Test fixtures ===
+!/crates/*/tests/data/*.keychain-db
+# Only here: a dump anywhere else holds real secrets
 !/crates/keychainbreaker-cli/tests/data/*.json
 
-# --- Root files without a recognized extension (root-only via leading `/`)
+# === Project root config ===
+!/.codecov.yml
 !/.editorconfig
+!/.gitattributes
 !/.gitignore
+!/.typos.toml
+!/CLAUDE.md
 !/LICENSE
 
-# --- Per-developer local notes (override the `!*.md` allow above)
-/CLAUDE.local.md
-/AGENTS.md
+# === Documentation ===
+!/CONTRIBUTING.md
+!/README.md
+!/SECURITY.md
 
-# --- Build artifacts (override the extension allows above)
+# === Logo and README images (the scripts that draw them stay local) ===
+!/assets/brand/*.png
+!/assets/brand/*.svg
+!/assets/readme/*.png
+!/assets/readme/*.svg
+
+# === GitHub ===
+!/.github/dependabot.yml
+!/.github/release.yml
+!/.github/workflows/*.yml
+
+# === Always ignore (override !*/) ===
+.git/
+.idea/
+.vscode/
+.DS_Store
 target/
-
-# --- Local-only working notes; never committed (overrides the `!*.md` allow).
-/rfcs/

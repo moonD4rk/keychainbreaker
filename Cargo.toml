@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 authors = ["moonD4rk"]
-repository = "https://github.com/moonD4rk/keychainbreaker-rs"
+repository = "https://github.com/moonD4rk/keychainbreaker"
 documentation = "https://docs.rs/keychainbreaker"
 readme = "README.md"
 
